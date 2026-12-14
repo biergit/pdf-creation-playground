@@ -46,8 +46,8 @@
          * Timeline (x positions relative to the content box):
          *
          *   line       x = 3.7 .. 4.3 mm (centre 4 mm), the left border of the sections
-         *   dot        5 mm red + 2 x 1 mm white ring = 7 mm, centred on the line, at the top of the
-         *              title (title line-height = dot size, so the text is centred to the dot)
+         *   dot        3 mm black + 2 x 1 mm white ring = 5 mm, centred on the line and in the
+         *              title's 7 mm first line
          *   white mask x = 3.5 .. 4.5 mm, a white left border of title/content that hides the line
          *   text       x = 13.6 mm
          *
@@ -56,9 +56,9 @@
          * breaks - including the empty space at the bottom of a page that is left when a title is
          * moved to the next page.
          *
-         *   first section: no section border (nothing above the first dot); its line is the border
-         *                  of its content, so it starts exactly below the first dot.
-         *   last section:  title and content are masked, so the line ends at the top of the last dot.
+         *   first section: no section border (nothing above the first dot); a short stem starts
+         *                  1 mm below the dot and joins the content border.
+         *   last section:  a short stem leads to the dot's halo; the mask hides the line after it.
          */
         .section {
             margin: 0 0 0 3.7mm;
@@ -80,6 +80,7 @@
         }
         .section-title {
             position: relative;
+            padding-left: 15.1mm;
             font-size: 13pt;
             line-height: 7mm;
             font-weight: bold;
@@ -93,20 +94,91 @@
             padding-left: 9.3mm;
         }
         .section.last .section-title, .section-content.mask { border-left-color: #ffffff; }
+        /* Overlap the content mask without moving the next block. */
+        .section.last .section-title {
+            margin-bottom: -0.3mm;
+            padding-bottom: 0.3mm;
+        }
         .section-content.mask { padding-bottom: 0; }
+
+        .timeline-stem {
+            position: absolute;
+            left: -0.8mm;
+            width: 0.6mm;
+            background-color: #d0021b;
+        }
+        .section.first .timeline-stem {
+            top: 6mm;
+            height: 1.2mm;
+        }
+        .section.last .timeline-stem {
+            top: 0;
+            height: 1mm;
+        }
 
         .dot {
             position: absolute;
-            top: 0;
-            /* Relative to the title's padding box (x = 4.5 mm): 4 - 3.5 - 4.5 = -4 mm. */
-            left: -4mm;
-            width: 5mm;
-            height: 5mm;
+            top: 1mm;
+            /* Relative to the title's padding box (x = 4.5 mm): 4 - 2.5 - 4.5 = -3 mm. */
+            left: -3mm;
+            width: 3mm;
+            height: 3mm;
             border: 1mm solid #ffffff;
-            border-radius: 3.5mm;
-            background-color: #d0021b;
+            border-radius: 2.5mm;
+            background-color: #000000;
         }
-        .section-number { color: #d0021b; margin-right: 2mm; }
+
+        .section-icon span { position: absolute; }
+        .section-icon.TEXT .icon-outline {
+            left: 9.5mm;
+            top: 1.5mm;
+            width: 2.6mm;
+            height: 3.4mm;
+            border: 0.3mm solid #222222;
+        }
+        .section-icon.TEXT .icon-detail {
+            left: 10.2mm;
+            top: 2.7mm;
+            width: 1.8mm;
+            height: 0.8mm;
+            border-top: 0.3mm solid #222222;
+            border-bottom: 0.3mm solid #222222;
+        }
+        .section-icon.LIST .icon-outline {
+            left: 9.3mm;
+            top: 1.7mm;
+            width: 3mm;
+            height: 3mm;
+            border: 0.3mm solid #222222;
+            border-radius: 0.4mm;
+        }
+        .section-icon.LIST .icon-detail {
+            left: 10.6mm;
+            top: 2.3mm;
+            width: 0.9mm;
+            height: 1.8mm;
+            border-right: 0.35mm solid #222222;
+            border-bottom: 0.35mm solid #222222;
+            transform: rotate(45deg);
+        }
+        .section-icon.ATTACHMENTS .icon-outline {
+            left: 10mm;
+            top: 1.5mm;
+            width: 1.6mm;
+            height: 3.2mm;
+            border: 0.3mm solid #222222;
+            border-bottom: 0;
+            border-radius: 1.1mm 1.1mm 0 0;
+        }
+        .section-icon.ATTACHMENTS .icon-detail {
+            left: 10mm;
+            top: 2.6mm;
+            width: 0.8mm;
+            height: 2.6mm;
+            border: 0.3mm solid #222222;
+            border-top: 0;
+            border-radius: 0 0 0.7mm 0.7mm;
+        }
 
         /* Keep line breaks and spaces of user input exactly as entered (long lines still wrap). */
         .user-text { white-space: pre-wrap; }
@@ -158,7 +230,10 @@
 
 <div th:each="s, it : ${sections}" class="section"
      th:classappend="${(it.first ? 'first ' : '') + (it.last ? 'last' : '')}" th:id="${s.id}">
-    <div class="section-title"><span class="dot"></span><span class="section-number" th:text="${it.count} + '.'">1.</span><span th:text="${s.title}">Title</span></div>
+    <div class="section-title" th:id="'timeline-heading-' + ${s.id}">
+        <span class="timeline-stem" th:if="${it.first != it.last}" aria-hidden="true"></span>
+        <span class="dot"></span><span class="section-icon" th:classappend="${s.kind.name()}" aria-hidden="true"><span class="icon-outline"></span><span class="icon-detail"></span></span><span th:text="${s.title}">Title</span>
+    </div>
 
     <div class="section-content" th:classappend="${it.last} ? 'mask' : (${it.first} ? 'line' : '')"
          th:switch="${s.kind.name()}">

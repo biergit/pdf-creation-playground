@@ -15,7 +15,7 @@ import java.util.Locale;
 
 /**
  * Renders a {@link Negotiation} into well-formed XHTML using Thymeleaf. Only sections with content
- * are rendered; they are numbered consecutively.
+ * are rendered.
  */
 public class ProtocolHtmlRenderer {
 

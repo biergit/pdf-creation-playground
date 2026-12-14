@@ -41,13 +41,13 @@ class ProtocolPdfGeneratorTest {
     }
 
     @Test
-    void omittedSectionsAreNotRenderedAndNumberingIsConsecutive() throws IOException {
+    void omittedSectionsAreNotRendered() throws IOException {
         String minimal = text(generator.generate(SampleNegotiations.minimal()));
-        assertThat(minimal).contains("1.Reasonfornegotiation").doesNotContain("Duties", "Attachments", "2.");
+        assertThat(minimal).contains("Reasonfornegotiation").doesNotContain("Duties", "Attachments");
 
         String withoutB = text(generator.generate(SampleNegotiations.withoutAttachments()));
         assertThat(withoutB)
-                .contains("1.Reasonfornegotiation", "2.DutiesforACMEComponentsGmbH")
+                .contains("Reasonfornegotiation", "DutiesforACMEComponentsGmbH")
                 .doesNotContain("DutiesforGlobex", "Attachments");
     }
 
@@ -114,7 +114,7 @@ class ProtocolPdfGeneratorTest {
         try (PDDocument document = Loader.loadPDF(pdf)) {
             assertThat(document.getNumberOfPages()).isEqualTo(1);
         }
-        assertThat(text(pdf)).contains("2.DutiesforACMEComponentsGmbH", "3.Attachments");
+        assertThat(text(pdf)).contains("DutiesforACMEComponentsGmbH", "Attachments");
         assertThat(drawnImages(pdf)).extracting(DrawnImage::page).containsExactly(1);
     }
 

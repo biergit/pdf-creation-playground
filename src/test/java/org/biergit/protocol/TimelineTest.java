@@ -15,16 +15,18 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.within;
 
 /**
- * Checks the rendered timeline by scanning the pixel column at the centre of the red line
- * (page margin 20 mm + 4 mm). Every red stretch in that column is either a dot or a line.
+ * Checks the rendered timeline by scanning for black dots and red line segments at the centre
+ * of the gutter (page margin 20 mm + 4 mm).
  */
 class TimelineTest {
 
     private static final float DPI = 300;
     private static final int LINE_X = px(20 + 4);
     private static final int CONTENT_TOP = px(30);
+    // On the first page of the fixtures the metadata occupies the gutter above the timeline.
+    private static final int FIRST_PAGE_SCAN_TOP = px(70);
     private static final int CONTENT_BOTTOM = px(297 - 22);
-    private static final int DOT = px(5);
+    private static final int DOT = px(3);
 
     private final ProtocolPdfGenerator generator = new ProtocolPdfGenerator();
 
@@ -35,7 +37,7 @@ class TimelineTest {
         BufferedImage page = render(pdf, 0);
 
         assertThat(firstDot.isDot()).isTrue();
-        // the 1 mm white ring sits directly above the dot fill (excluding its anti-aliased edge)
+        // The gutter above the first dot is white (excluding the anti-aliased dot edge).
         for (int y = firstDot.start() - px(3); y < firstDot.start() - px(0.5); y++) {
             assertThat(isWhite(page.getRGB(LINE_X, y))).as("white ring/background above the first dot at y=%d", y).isTrue();
         }
@@ -46,12 +48,12 @@ class TimelineTest {
         // Page 1 contains sections 1-3, the title of section 4 is moved to page 2.
         List<Run> runs = runs(generator.generate(SampleNegotiations.full()), 0);
 
-        assertThat(runs).extracting(Run::isDot).containsExactly(true, false, true, false, true, false);
-        for (int i = 1; i < runs.size() - 1; i++) {
-            assertThat(runs.get(i).start()).as("line starts below dot (white ring only)")
-                    .isCloseTo(runs.get(i - 1).end(), within(px(1.2)));
-            assertThat(runs.get(i + 1).start()).as("line ends at next dot (white ring only)")
-                    .isCloseTo(runs.get(i).end(), within(px(1.2)));
+        assertThat(runs).extracting(Run::ink)
+                .containsExactly(Ink.BLACK, Ink.RED, Ink.BLACK, Ink.RED, Ink.BLACK, Ink.RED);
+        assertThat(runs).filteredOn(run -> run.ink() == Ink.BLACK).allMatch(Run::isDot);
+        for (int i = 1; i < runs.size(); i++) {
+            assertThat(runs.get(i).start() - runs.get(i - 1).end()).as("halo before timeline run %d", i)
+                    .isCloseTo(px(1), within(2));
         }
         assertThat(runs.getLast().end()).as("line reaches the bottom of the content area")
                 .isCloseTo(CONTENT_BOTTOM, within(2));
@@ -73,12 +75,34 @@ class TimelineTest {
         try (PDDocument document = Loader.loadPDF(pdf)) {
             PDFRenderer renderer = new PDFRenderer(document);
             // Page 2 starts with the last section (attachments).
-            assertThat(runs(renderer.renderImageWithDPI(1, DPI))).singleElement().matches(Run::isDot);
+            BufferedImage lastDotPage = renderer.renderImageWithDPI(1, DPI);
+            assertThat(runs(lastDotPage, 1)).singleElement().matches(Run::isDot);
+            // Look for faint red both at the page clip edge and where the masks meet.
+            List<Integer> redRows = new ArrayList<>();
+            for (int y = CONTENT_TOP - px(0.5); y < CONTENT_TOP + px(8); y++) {
+                for (int x = LINE_X - px(0.5); x <= LINE_X + px(0.5); x++) {
+                    int rgb = lastDotPage.getRGB(x, y);
+                    int r = (rgb >> 16) & 0xFF, g = (rgb >> 8) & 0xFF, b = rgb & 0xFF;
+                    if (r - g > 4 && r - b > 4) {
+                        redRows.add(y);
+                        break;
+                    }
+                }
+            }
+            assertThat(redRows).as("red pixels around the page-leading last dot").isEmpty();
             for (int pageIndex = 2; pageIndex < document.getNumberOfPages(); pageIndex++) {
-                assertThat(runs(renderer.renderImageWithDPI(pageIndex, DPI)))
+                assertThat(runs(renderer.renderImageWithDPI(pageIndex, DPI), pageIndex))
                         .as("timeline gutter on page %d", pageIndex + 1).isEmpty();
             }
         }
+    }
+
+    @Test
+    void lineReachesTheLastDotHaloOnTheSamePage() throws IOException {
+        List<Run> runs = runs(generator.generate(SampleNegotiations.withoutAttachments()), 0);
+
+        assertThat(runs).extracting(Run::ink).containsExactly(Ink.BLACK, Ink.RED, Ink.BLACK);
+        assertThat(runs.getLast().start() - runs.get(1).end()).isCloseTo(px(1), within(2));
     }
 
     @Test
@@ -88,28 +112,58 @@ class TimelineTest {
         assertThat(runs(generator.generate(minimal), 0)).singleElement().matches(Run::isDot);
     }
 
-    record Run(int start, int end) {
-        boolean isDot() {
-            // dot fill (5 mm) is drawn in red, surrounded by its white ring
-            return Math.abs(end - start - DOT) <= 2;
+    @Test
+    void sectionIconsAreDrawnBesideTheDots() throws IOException {
+        try (PDDocument document = Loader.loadPDF(generator.generate(SampleNegotiations.full()))) {
+            PDFRenderer renderer = new PDFRenderer(document);
+            for (int pageIndex = 0; pageIndex < 2; pageIndex++) {
+                BufferedImage page = renderer.renderImageWithDPI(pageIndex, DPI);
+                List<Run> dots = runs(page, pageIndex).stream().filter(Run::isDot).toList();
+                assertThat(dots).hasSize(pageIndex == 0 ? 3 : 1);
+                for (Run dot : dots) {
+                    int centre = (dot.start() + dot.end()) / 2;
+                    List<Integer> inkRows = new ArrayList<>();
+                    for (int y = centre - px(3.5); y < centre + px(3.5); y++) {
+                        for (int x = px(33.6); x < px(38.1); x++) {
+                            if (inkAt(page.getRGB(x, y)) == Ink.BLACK) {
+                                inkRows.add(y);
+                                break;
+                            }
+                        }
+                    }
+                    assertThat(inkRows).as("icon beside dot at y=%d on page %d", centre, pageIndex + 1)
+                            .isNotEmpty();
+                    assertThat((inkRows.getFirst() + inkRows.getLast()) / 2).isCloseTo(centre, within(px(0.5)));
+                }
+            }
         }
     }
 
-    /** Red stretches in the timeline column (below the page header). */
-    private static List<Run> runs(byte[] pdf, int pageIndex) throws IOException {
-        return runs(render(pdf, pageIndex));
+    enum Ink { NONE, RED, BLACK }
+
+    record Run(int start, int end, Ink ink) {
+        boolean isDot() {
+            return ink == Ink.BLACK && Math.abs(end - start - DOT) <= 2;
+        }
     }
 
-    private static List<Run> runs(BufferedImage page) {
+    /** Red and black stretches in the timeline column (below the page header). */
+    private static List<Run> runs(byte[] pdf, int pageIndex) throws IOException {
+        return runs(render(pdf, pageIndex), pageIndex);
+    }
+
+    private static List<Run> runs(BufferedImage page, int pageIndex) {
         List<Run> runs = new ArrayList<>();
-        int start = -1;
-        for (int y = CONTENT_TOP; y <= page.getHeight(); y++) {
-            boolean ink = y < page.getHeight() && isRed(page.getRGB(LINE_X, y));
-            if (ink && start < 0) {
+        int start = pageIndex == 0 ? FIRST_PAGE_SCAN_TOP : CONTENT_TOP;
+        Ink previous = Ink.NONE;
+        for (int y = start; y <= page.getHeight(); y++) {
+            Ink ink = y < page.getHeight() ? inkAt(page.getRGB(LINE_X, y)) : Ink.NONE;
+            if (ink != previous) {
+                if (previous != Ink.NONE) {
+                    runs.add(new Run(start, y, previous));
+                }
                 start = y;
-            } else if (!ink && start >= 0) {
-                runs.add(new Run(start, y));
-                start = -1;
+                previous = ink;
             }
         }
         return runs;
@@ -121,9 +175,12 @@ class TimelineTest {
         }
     }
 
-    private static boolean isRed(int rgb) {
+    private static Ink inkAt(int rgb) {
         int r = (rgb >> 16) & 0xFF, g = (rgb >> 8) & 0xFF, b = rgb & 0xFF;
-        return r - g > 60 && r - b > 60;
+        if (r - g > 60 && r - b > 60) {
+            return Ink.RED;
+        }
+        return r < 80 && g < 80 && b < 80 ? Ink.BLACK : Ink.NONE;
     }
 
     private static boolean isWhite(int rgb) {

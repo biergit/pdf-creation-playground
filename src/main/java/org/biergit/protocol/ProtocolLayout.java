@@ -12,6 +12,8 @@ public final class ProtocolLayout {
     public static final double CONTENT_HEIGHT_MM = 245.0;
     /** Section indentation: margin + timeline border + padding. */
     public static final double SECTION_INDENT_MM = 3.7 + 0.6 + 9.3;
+    /** Left edge of the 1 mm white timeline mask, including the page margin. */
+    static final float TIMELINE_MASK_LEFT_MM = 20 + 3.5f;
 
     /** Space for the first caption lines and the section title, which are kept together with an image. */
     private static final double RESERVED_HEIGHT_MM = 35.0;
