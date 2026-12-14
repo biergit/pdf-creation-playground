@@ -1,0 +1,180 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" xmlns:th="http://www.thymeleaf.org" lang="en">
+<head>
+    <title th:text="${n.title}">Negotiation protocol</title>
+    <meta name="author" th:content="${author}" content=""/>
+    <meta name="subject" th:content="'Protocol of the negotiation between ' + ${n.partyA.name} + ' and ' + ${n.partyB.name}" content=""/>
+    <style>
+        /*
+         * Page geometry. Keep in sync with ProtocolLayout (used to scale attachment images).
+         * A4 = 210 x 297 mm, content box = 170 x 245 mm.
+         */
+        @page {
+            size: A4;
+            margin: 30mm 20mm 22mm 20mm;
+            font-family: 'Noto Sans';
+            @top-left { content: element(page-header); }
+            @bottom-right {
+                content: "Page " counter(page) " of " counter(pages);
+                font-family: 'Noto Sans';
+                font-size: 8pt;
+                color: #666666;
+            }
+        }
+
+        html, body { font-family: 'Noto Sans'; }
+        body { margin: 0; font-size: 10pt; line-height: 1.45; color: #222222; }
+
+        #page-header {
+            position: running(page-header);
+            width: 170mm;
+            border-bottom: 0.3mm solid #b00000;
+            padding-bottom: 2mm;
+            font-size: 8pt;
+            color: #666666;
+        }
+        #page-header .brand { float: right; font-weight: bold; color: #b00000; }
+
+        h1 { font-size: 18pt; margin: 0 0 4mm 0; line-height: 1.2; }
+
+        table.meta { width: 100%; border-collapse: collapse; margin-bottom: 10mm; }
+        table.meta th { text-align: left; width: 32mm; font-weight: bold; vertical-align: top; padding: 1mm 0; }
+        table.meta td { vertical-align: top; padding: 1mm 0; }
+
+        /*
+         * Timeline (x positions relative to the content box):
+         *
+         *   line       x = 3.7 .. 4.3 mm (centre 4 mm), the left border of the sections
+         *   dot        5 mm red + 2 x 1 mm white ring = 7 mm, centred on the line, at the top of the
+         *              title (title line-height = dot size, so the text is centred to the dot)
+         *   white mask x = 3.5 .. 4.5 mm, a white left border of title/content that hides the line
+         *   text       x = 13.6 mm
+         *
+         * Sections are stacked without margins (spacing is padding inside the content), so the
+         * borders of consecutive sections form one continuous line that also continues across page
+         * breaks - including the empty space at the bottom of a page that is left when a title is
+         * moved to the next page.
+         *
+         *   first section: no section border (nothing above the first dot); its line is the border
+         *                  of its content, so it starts exactly below the first dot.
+         *   last section:  title and content are masked, so the line ends at the top of the last dot.
+         */
+        .section {
+            margin: 0 0 0 3.7mm;
+            /*
+             * The (invisible) top padding matters: without it OpenHtmlToPDF moves the whole section
+             * to the next page when the title does not fit, and the space left on the page would
+             * belong to no section and therefore have no line. With it, only the title is moved and
+             * the remaining space stays inside the section (with its line).
+             */
+            padding: 0.1mm 0 0 9.3mm;
+            border-left: 0.6mm solid #d0021b;
+        }
+        .section.first { border-left-color: transparent; }
+
+        .section-title, .section-content {
+            margin-left: -10.1mm;
+            border-left: 1mm solid transparent;
+            padding-left: 9.1mm;
+        }
+        .section-title {
+            position: relative;
+            font-size: 13pt;
+            line-height: 7mm;
+            font-weight: bold;
+            page-break-after: avoid;
+            page-break-inside: avoid;
+        }
+        .section-content { padding-top: 3mm; padding-bottom: 8mm; }
+        .section-content.line {
+            margin-left: -9.9mm;
+            border-left: 0.6mm solid #d0021b;
+            padding-left: 9.3mm;
+        }
+        .section.last .section-title, .section-content.mask { border-left-color: #ffffff; }
+        .section-content.mask { padding-bottom: 0; }
+
+        .dot {
+            position: absolute;
+            top: 0;
+            /* Relative to the title's padding box (x = 4.5 mm): 4 - 3.5 - 4.5 = -4 mm. */
+            left: -4mm;
+            width: 5mm;
+            height: 5mm;
+            border: 1mm solid #ffffff;
+            border-radius: 3.5mm;
+            background-color: #d0021b;
+        }
+        .section-number { color: #d0021b; margin-right: 2mm; }
+
+        /* Keep line breaks and spaces of user input exactly as entered (long lines still wrap). */
+        .user-text { white-space: pre-wrap; }
+        .section p { margin: 0 0 2.5mm 0; }
+        ol.duties { margin: 0; padding-left: 6mm; }
+        ol.duties li { margin-bottom: 1.5mm; page-break-inside: avoid; }
+
+        /*
+         * Attachments: the image block is never split; it is always smaller than a page (see
+         * ProtocolLayout), so it is moved to the next page as a whole if needed. It is kept together
+         * with the first lines of its caption; only a very long caption may continue on the next
+         * page. (Image and caption are siblings on purpose: OpenHtmlToPDF ignores a nested
+         * page-break-inside: avoid once an outer one cannot be satisfied.)
+         */
+        .attachment-image { page-break-inside: avoid; page-break-after: avoid; }
+        .attachment-image img { display: block; }
+        .attachment-caption {
+            font-size: 8.5pt;
+            color: #555555;
+            margin: 1.5mm 0 6mm 0;
+            orphans: 2;
+        }
+        /* Keep the trailing gap inside the mask so the section border cannot show through. */
+        .section-content.mask .attachment-caption:last-child {
+            margin-bottom: 0;
+            padding-bottom: 6mm;
+        }
+    </style>
+</head>
+<body>
+<div id="page-header">
+    <span class="brand">Negotiation protocol</span>
+    <span th:text="${n.title}">Title</span>
+</div>
+
+<h1 th:text="${n.title}">Negotiation protocol</h1>
+<table class="meta">
+    <tr><th>Date</th><td th:text="${date}">01.01.2026</td></tr>
+    <tr th:if="${n.location != null}"><th>Location</th><td th:text="${n.location}">Somewhere</td></tr>
+    <tr>
+        <th>Party A</th>
+        <td><span th:text="${n.partyA.name}">A</span><th:block th:if="${n.partyA.representative != null}">, represented by <span th:text="${n.partyA.representative}">Rep</span></th:block></td>
+    </tr>
+    <tr>
+        <th>Party B</th>
+        <td><span th:text="${n.partyB.name}">B</span><th:block th:if="${n.partyB.representative != null}">, represented by <span th:text="${n.partyB.representative}">Rep</span></th:block></td>
+    </tr>
+</table>
+
+<div th:each="s, it : ${sections}" class="section"
+     th:classappend="${(it.first ? 'first ' : '') + (it.last ? 'last' : '')}" th:id="${s.id}">
+    <div class="section-title"><span class="dot"></span><span class="section-number" th:text="${it.count} + '.'">1.</span><span th:text="${s.title}">Title</span></div>
+
+    <div class="section-content" th:classappend="${it.last} ? 'mask' : (${it.first} ? 'line' : '')"
+         th:switch="${s.kind.name()}">
+        <th:block th:case="'TEXT'">
+            <p class="user-text" th:text="${s.text}">Text</p>
+        </th:block>
+        <ol th:case="'LIST'" class="duties">
+            <li th:each="item : ${s.items}" class="user-text" th:text="${item}">Duty</li>
+        </ol>
+        <th:block th:case="'ATTACHMENTS'">
+            <th:block th:each="a : ${s.attachments}">
+                <div class="attachment-image"><img th:src="${a.src}" th:alt="${a.fileName}" th:style="${a.style}"/></div>
+                <div class="attachment-caption"><span class="user-text" th:text="${a.caption}">Caption</span> (<span th:text="${a.fileName}">file</span>)</div>
+            </th:block>
+        </th:block>
+    </div>
+</div>
+</body>
+</html>
